@@ -1,0 +1,490 @@
+import React, { useState } from 'react';
+import { Eye, Check, RotateCcw, Lock, Hammer, ShieldAlert, Sun, AlertTriangle } from 'lucide-react';
+
+// --- VISUALIZADOR DE NAVE (GEOMETRÍA Y NERVADURAS CORREGIDAS) ---
+
+const NaveBuilder = ({ draft, confirmed }) => {
+  const build = { ...confirmed, ...draft };
+
+  // --- COLORES ---
+  const C_STONE = "#d6d3d1";       // Piedra base
+  const C_STONE_DARK = "#78716c";  // Sombra
+  const C_RIB = "#44403c";         // Nervios (Piedra oscura)
+  
+  // --- COORDENADAS BASE (Perspectiva Frontal de Nave) ---
+  const X_L_Front = 120;
+  const X_R_Front = 280;
+  const Y_Ground = 320;
+  const Y_Spring = 160; // Línea de imposta (donde arrancan arcos y nervios)
+  
+  const X_L_Back = 150;
+  const X_R_Back = 250;
+  const Y_BackSpring = 180; // Perspectiva: el fondo está más "abajo" visualmente en el suelo, pero el arranque se ajusta
+
+  // --- CÁLCULO DE PICOS (ALTURAS) ---
+  
+  // 1. ANCHO
+  const Width_Front = X_R_Front - X_L_Front; // 160
+  const Width_Back = X_R_Back - X_L_Back;   // 100
+
+  // 2. RADIOS Y ALTURAS DE ARCOS
+  
+  // MEDIO PUNTO (Altura = Radio = Mitad del ancho)
+  const Radius_Round_Front = Width_Front / 2; // 80
+  const Peak_Round_Front = Y_Spring - Radius_Round_Front; // 80
+  
+  const Radius_Round_Back = Width_Back / 2; // 50
+  const Peak_Round_Back = Y_BackSpring - Radius_Round_Back; // 130
+
+  // APUNTADO (Altura aprox = 0.9 * Ancho, triángulo equilátero visual)
+  const Height_Pointed_Front = Width_Front * 0.9; 
+  const Radius_Pointed_Front = Width_Front * 1.1; // Radio de curvatura mayor para ser apuntado
+  const Peak_Pointed_Front = Y_Spring - Height_Pointed_Front + 20; // +20 ajuste perspectiva
+  
+  const Height_Pointed_Back = Width_Back * 0.9;
+  const Radius_Pointed_Back = Width_Back * 1.1;
+  const Peak_Pointed_Back = Y_BackSpring - Height_Pointed_Back + 10;
+
+  // --- CÁLCULO DE LA CLAVE DE BÓVEDA (EL CENTRO EXACTO) ---
+  // La clave debe estar visualmente entre el pico frontal y el trasero
+  // Si es apuntado, la clave sube. Si es redondo, baja.
+  const Peak_Current_Front = build.arch === 'pointed' ? Peak_Pointed_Front : Peak_Round_Front;
+  const Peak_Current_Back = build.arch === 'pointed' ? Peak_Pointed_Back : Peak_Round_Back;
+  
+  const Keystone_X = 200; // Centro horizontal
+  // Interpolación lineal simple para Y, ajustada un poco arriba para dar volumen
+  const Keystone_Y = (Peak_Current_Front + Peak_Current_Back) / 2 + 10; 
+
+  // --- GENERACIÓN DE PATHS SVG ---
+
+  // Arco Medio Punto ('A' command)
+  const Path_Round_Front = `M${X_L_Front},${Y_Spring} A${Radius_Round_Front},${Radius_Round_Front} 0 0,1 ${X_R_Front},${Y_Spring}`;
+  const Path_Round_Back = `M${X_L_Back},${Y_BackSpring} A${Radius_Round_Back},${Radius_Round_Back} 0 0,1 ${X_R_Back},${Y_BackSpring}`;
+
+  // Arco Apuntado (Dos 'A' commands que se encuentran)
+  const Path_Pointed_Front = `
+    M ${X_L_Front},${Y_Spring} 
+    A ${Radius_Pointed_Front},${Radius_Pointed_Front} 0 0,1 200,${Peak_Pointed_Front}
+    A ${Radius_Pointed_Front},${Radius_Pointed_Front} 0 0,1 ${X_R_Front},${Y_Spring}
+  `;
+  const Path_Pointed_Back = `
+    M ${X_L_Back},${Y_BackSpring} 
+    A ${Radius_Pointed_Back},${Radius_Pointed_Back} 0 0,1 200,${Peak_Pointed_Back}
+    A ${Radius_Pointed_Back},${Radius_Pointed_Back} 0 0,1 ${X_R_Back},${Y_BackSpring}
+  `;
+
+  const anim = "transition-all duration-500 ease-out";
+
+  return (
+    <div className="w-full h-96 flex items-center justify-center bg-stone-100 rounded-xl overflow-hidden shadow-inner border border-stone-300 relative">
+      <div className="absolute top-4 left-4 bg-white/90 px-2 py-1 rounded text-xs text-stone-600 font-bold border border-stone-200 z-10">
+        VISTA: TRAMO DE LA NAVE
+      </div>
+
+      <svg viewBox="0 0 400 350" className="w-full h-full">
+        <defs>
+          <linearGradient id="glassGradient" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#93c5fd" stopOpacity="0.9" />
+            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.7" />
+          </linearGradient>
+          <pattern id="glassPattern" x="0" y="0" width="10" height="10" patternUnits="userSpaceOnUse">
+            <rect width="10" height="10" fill="url(#glassGradient)" />
+            <path d="M0 0 L10 10" stroke="white" strokeWidth="0.5" opacity="0.3"/>
+          </pattern>
+        </defs>
+
+        {/* SUELO Y FONDO */}
+        <path d={`M${X_L_Front},${Y_Ground} L${X_L_Back},300 L${X_R_Back},300 L${X_R_Front},${Y_Ground}`} fill="#44403c" opacity="0.1" />
+
+        {/* --- CAPA 1: MUROS --- */}
+        <g>
+          {!build.walls ? (
+            <g strokeDasharray="4" stroke="#a8a29e" opacity="0.5">
+               <line x1={X_L_Front} y1={Y_Ground} x2={X_L_Front} y2={Y_Spring} />
+               <line x1={X_R_Front} y1={Y_Ground} x2={X_R_Front} y2={Y_Spring} />
+               <line x1={X_L_Front} y1={Y_Ground} x2={X_R_Front} y2={Y_Ground} />
+            </g>
+          ) : build.walls === 'thick' ? (
+            <g className={anim}>
+               <path d={`M${X_L_Front},${Y_Ground} L${X_L_Front},${Y_Spring} L${X_L_Back},${Y_BackSpring} L${X_L_Back},300 Z`} fill={C_STONE} stroke={C_STONE_DARK} />
+               <rect x={X_L_Front-25} y={Y_Spring} width="25" height={Y_Ground-Y_Spring} fill={C_STONE_DARK} />
+               <path d={`M${X_R_Front},${Y_Ground} L${X_R_Front},${Y_Spring} L${X_R_Back},${Y_BackSpring} L${X_R_Back},300 Z`} fill={C_STONE} stroke={C_STONE_DARK} />
+               <rect x={X_R_Front} y={Y_Spring} width="25" height={Y_Ground-Y_Spring} fill={C_STONE_DARK} />
+               {/* Saeteras */}
+               <rect x={X_L_Front-18} y={Y_Spring+50} width="10" height="40" fill="#1c1917" rx="5"/>
+               <rect x={X_R_Front+8} y={Y_Spring+50} width="10" height="40" fill="#1c1917" rx="5"/>
+            </g>
+          ) : (
+            <g className={anim}>
+               <rect x={X_L_Front-10} y={Y_Spring} width="10" height={Y_Ground-Y_Spring} fill={C_STONE} stroke={C_STONE_DARK} />
+               <rect x={X_R_Front} y={Y_Spring} width="10" height={Y_Ground-Y_Spring} fill={C_STONE} stroke={C_STONE_DARK} />
+               {/* Vidrieras */}
+               <path d={`M${X_L_Front},${Y_Ground} L${X_L_Front},${Y_Spring} L${X_L_Back},${Y_BackSpring} L${X_L_Back},300 Z`} fill="url(#glassPattern)" />
+               <path d={`M${X_R_Front},${Y_Ground} L${X_R_Front},${Y_Spring} L${X_R_Back},${Y_BackSpring} L${X_R_Back},300 Z`} fill="url(#glassPattern)" />
+            </g>
+          )}
+        </g>
+
+        {/* --- CAPA 2: ARCOS Y BÓVEDA --- */}
+        {build.arch && (
+          <g className={anim}>
+            {(() => {
+              const Current_Path_Front = build.arch === 'round' ? Path_Round_Front : Path_Pointed_Front;
+              const Current_Path_Back = build.arch === 'round' ? Path_Round_Back : Path_Pointed_Back;
+              
+              // Puntos de control para los nervios (Elevación visual)
+              // Los nervios deben subir hacia la clave. Usamos Q (Quadratic)
+              // Control Point Y debe estar más arriba que la clave para dar la curva
+              const Ctrl_Y = Keystone_Y - 40; 
+
+              return (
+                <g>
+                   {/* 1. Arco Trasero */}
+                   <path d={Current_Path_Back} fill="none" stroke={C_STONE_DARK} strokeWidth="5" />
+
+                   {/* 2. Relleno Bóveda */}
+                   {build.vault && (
+                     <g>
+                       {/* Fondo sólido de la bóveda */}
+                       <path 
+                         d={build.arch === 'round' 
+                           // Relleno Medio Punto
+                           ? `M${X_L_Front},${Y_Spring} A${Radius_Round_Front},${Radius_Round_Front} 0 0,1 ${X_R_Front},${Y_Spring} L${X_R_Back},${Y_BackSpring} A${Radius_Round_Back},${Radius_Round_Back} 0 0,0 ${X_L_Back},${Y_BackSpring} Z`
+                           // Relleno Apuntado
+                           : `M${X_L_Front},${Y_Spring} A${Radius_Pointed_Front},${Radius_Pointed_Front} 0 0,1 200,${Peak_Pointed_Front} A${Radius_Pointed_Front},${Radius_Pointed_Front} 0 0,1 ${X_R_Front},${Y_Spring} L${X_R_Back},${Y_BackSpring} A${Radius_Pointed_Back},${Radius_Pointed_Back} 0 0,0 200,${Peak_Pointed_Back} A${Radius_Pointed_Back},${Radius_Pointed_Back} 0 0,0 ${X_L_Back},${Y_BackSpring} Z`
+                         }
+                         fill={build.vault === 'canon' ? C_STONE : "#f5f5f4"} 
+                         opacity={build.vault === 'canon' ? 0.9 : 0.8}
+                       />
+
+                       {/* DETALLES ESPECÍFICOS */}
+                       {build.vault === 'canon' ? (
+                         // CAÑÓN: Líneas horizontales
+                         <g opacity="0.4" stroke={C_STONE_DARK}>
+                           <path d={`M${X_L_Front},${Y_Spring} L${X_L_Back},${Y_BackSpring}`} />
+                           <path d={`M${X_R_Front},${Y_Spring} L${X_R_Back},${Y_BackSpring}`} />
+                           {/* Eje central */}
+                           <line x1="200" y1={Peak_Current_Front} x2="200" y2={Peak_Current_Back} strokeDasharray="4"/>
+                         </g>
+                       ) : (
+                         // CRUCERÍA: Nervios que encajan
+                         <g>
+                           {/* Clave Central (Calculada) */}
+                           <circle cx="200" cy={Keystone_Y} r="6" fill={C_RIB} z="20" stroke="white" strokeWidth="1" />
+
+                           {/* Nervio 1: Frente-Izq -> Clave */}
+                           {/* Nace exactamente de X_L_Front, Y_Spring */}
+                           <path d={`M${X_L_Front},${Y_Spring} Q${X_L_Front + 20},${Ctrl_Y} 200,${Keystone_Y}`} stroke={C_RIB} strokeWidth="3" fill="none"/>
+                           
+                           {/* Nervio 2: Frente-Der -> Clave */}
+                           <path d={`M${X_R_Front},${Y_Spring} Q${X_R_Front - 20},${Ctrl_Y} 200,${Keystone_Y}`} stroke={C_RIB} strokeWidth="3" fill="none"/>
+                           
+                           {/* Nervio 3: Fondo-Izq -> Clave */}
+                           <path d={`M${X_L_Back},${Y_BackSpring} Q${X_L_Back + 10},${Ctrl_Y + 10} 200,${Keystone_Y}`} stroke={C_RIB} strokeWidth="2" fill="none"/>
+                           
+                           {/* Nervio 4: Fondo-Der -> Clave */}
+                           <path d={`M${X_R_Back},${Y_BackSpring} Q${X_R_Back - 10},${Ctrl_Y + 10} 200,${Keystone_Y}`} stroke={C_RIB} strokeWidth="2" fill="none"/>
+                         </g>
+                       )}
+                     </g>
+                   )}
+
+                   {/* 3. Arco Frontal (Principal) */}
+                   <path d={Current_Path_Front} fill="none" stroke={C_STONE} strokeWidth="12" />
+                </g>
+              );
+            })()}
+          </g>
+        )}
+
+        {/* --- CAPA 3: SOPORTES EXTERIORES --- */}
+        {build.supports && (
+          <g className={anim}>
+            {build.supports === 'contrafuerte' ? (
+              // CONTRAFUERTES
+              <g>
+                <path d={`M${X_L_Front-25},${Y_Spring} L${X_L_Front-60},${Y_Ground} L${X_L_Front-25},${Y_Ground} Z`} fill="#78716c" stroke="black" strokeWidth="0.5" />
+                <path d={`M${X_R_Front+25},${Y_Spring} L${X_R_Front+60},${Y_Ground} L${X_R_Front+25},${Y_Ground} Z`} fill="#78716c" stroke="black" strokeWidth="0.5" />
+              </g>
+            ) : (
+              // ARBOTANTES
+              <g>
+                 {/* Estribo (Pilar Lejano) */}
+                 <rect x="20" y="140" width="20" height="180" fill={C_STONE_DARK} stroke="black" strokeWidth="0.5" />
+                 <path d="M20,140 L30,120 L40,140 Z" fill={C_STONE} stroke="black" strokeWidth="0.5" />
+
+                 {/* Arco Rampante */}
+                 {/* Conecta el estribo con la IMPSTA (Y_Spring) exactamente */}
+                 <path d={`M40,150 Q70,140 ${X_L_Front-5},${Y_Spring+10}`} fill="none" stroke={C_STONE_DARK} strokeWidth="6" />
+
+                 {/* Lado derecho */}
+                 <rect x="360" y="140" width="20" height="180" fill={C_STONE_DARK} stroke="black" strokeWidth="0.5" />
+                 <path d="M360,140 L370,120 L380,140 Z" fill={C_STONE} stroke="black" strokeWidth="0.5" />
+                 <path d={`M360,150 Q330,140 ${X_R_Front+5},${Y_Spring+10}`} fill="none" stroke={C_STONE_DARK} strokeWidth="6" />
+              </g>
+            )}
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// --- DATOS Y JUEGO ---
+
+const MISSIONS = {
+  ROMAN: {
+    id: 'roman',
+    title: 'Monasterio Románico',
+    goals: { walls: 'thick', arch: 'round', vault: 'canon', supports: 'contrafuerte' }
+  },
+  GOTHIC: {
+    id: 'gothic',
+    title: 'Catedral Gótica',
+    goals: { walls: 'thin', arch: 'pointed', vault: 'cruceria', supports: 'arbotante' }
+  }
+};
+
+const STEPS = [
+  {
+    key: 'walls',
+    question: '1. Los Muros (Cimientos)',
+    options: [
+      { id: 'thick', label: 'Muros Gruesos', desc: 'Masa sólida de piedra' },
+      { id: 'thin', label: 'Muros Finos', desc: 'Pilares y espacio libre' }
+    ]
+  },
+  {
+    key: 'arch',
+    question: '2. Forma del Arco',
+    options: [
+      { id: 'round', label: 'Medio Punto', desc: 'Semicircular (Redondo)' },
+      { id: 'pointed', label: 'Apuntado', desc: 'Ojival (Dos segmentos)' }
+    ]
+  },
+  {
+    key: 'vault',
+    question: '3. El Techo (Bóveda)',
+    options: [
+      { id: 'canon', label: 'Bóveda de Cañón', desc: 'Túnel continuo pesado' },
+      { id: 'cruceria', label: 'Bóveda de Crucería', desc: 'Nervios cruzados en X' }
+    ]
+  },
+  {
+    key: 'supports',
+    question: '4. Soportes Exteriores',
+    options: [
+      { id: 'contrafuerte', label: 'Contrafuertes', desc: 'Bloque pegado al muro' },
+      { id: 'arbotante', label: 'Arbotantes', desc: 'Arco aéreo separado' }
+    ]
+  }
+];
+
+export default function App() {
+  const [mission, setMission] = useState(null);
+  const [step, setStep] = useState(0);
+  const [confirmedBuild, setConfirmedBuild] = useState({});
+  const [draftBuild, setDraftBuild] = useState({});
+  const [feedback, setFeedback] = useState("");
+  const [gameOver, setGameOver] = useState(false);
+
+  const calculateStats = (currentDraft) => {
+    const fullBuild = { ...confirmedBuild, ...currentDraft };
+    let stability = 100;
+    let light = 20;
+
+    if (fullBuild.walls === 'thin') { stability -= 30; light += 60; }
+    if (fullBuild.arch === 'pointed') stability += 10;
+    if (fullBuild.arch === 'round' && fullBuild.walls === 'thin') stability -= 10;
+    
+    if (fullBuild.vault === 'canon') {
+      stability -= 20;
+      if (fullBuild.walls === 'thin') stability -= 50;
+    }
+    if (fullBuild.vault === 'cruceria') stability += 10;
+
+    if (fullBuild.supports === 'contrafuerte') stability += 30;
+    if (fullBuild.supports === 'arbotante') {
+      stability += 40;
+      if (fullBuild.walls === 'thick') light -= 10;
+    }
+
+    return { 
+      stability: Math.min(100, Math.max(0, stability)), 
+      light: Math.min(100, Math.max(0, light)) 
+    };
+  };
+
+  const handlePreview = (key, value) => {
+    setDraftBuild({ [key]: value });
+    setFeedback("");
+  };
+
+  const confirmChoice = () => {
+    const currentKey = STEPS[step].key;
+    const choice = draftBuild[currentKey];
+    if (!choice) return;
+
+    const stats = calculateStats(draftBuild);
+    if (stats.stability < 30) {
+      setFeedback("¡PELIGRO! La estructura colapsará. Es demasiado inestable.");
+      return;
+    }
+
+    setConfirmedBuild({ ...confirmedBuild, ...draftBuild });
+    setDraftBuild({});
+    
+    if (step < 3) {
+      setStep(prev => prev + 1);
+    } else {
+      setGameOver(true);
+    }
+  };
+
+  const stats = calculateStats(draftBuild);
+  const currentKey = STEPS[step]?.key;
+
+  if (!mission) {
+    return (
+      <div className="min-h-screen bg-stone-100 flex items-center justify-center p-6 font-sans">
+        <div className="max-w-4xl w-full text-center space-y-8">
+          <div className="space-y-2">
+            <h1 className="text-4xl font-bold text-stone-800">Taller de Arquitectura</h1>
+            <p className="text-stone-600">Elige tu encargo histórico</p>
+          </div>
+          <div className="grid md:grid-cols-2 gap-6">
+            <button onClick={() => setMission(MISSIONS.ROMAN)} className="bg-white p-8 rounded-xl border-b-8 border-amber-700 hover:scale-105 transition-all shadow-lg text-left">
+              <div className="text-4xl mb-4">🏰</div>
+              <h2 className="text-2xl font-bold text-amber-900">Misión Románico</h2>
+              <p className="text-sm text-stone-500 mt-2">Solidez, muros gruesos y oscuridad.</p>
+            </button>
+            <button onClick={() => setMission(MISSIONS.GOTHIC)} className="bg-white p-8 rounded-xl border-b-8 border-blue-600 hover:scale-105 transition-all shadow-lg text-left">
+              <div className="text-4xl mb-4">⛪</div>
+              <h2 className="text-2xl font-bold text-blue-900">Misión Gótico</h2>
+              <p className="text-sm text-stone-500 mt-2">Altura, muros de cristal y luz.</p>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (gameOver) {
+    const isSuccess = (mission.id === 'roman' && confirmedBuild.vault === 'canon') || 
+                      (mission.id === 'gothic' && confirmedBuild.vault === 'cruceria');
+    
+    return (
+      <div className="min-h-screen bg-stone-50 flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-white p-8 rounded-2xl shadow-xl text-center border-2 border-stone-200">
+          <div className="mb-6 flex justify-center">
+            {isSuccess 
+              ? <div className="bg-green-100 p-4 rounded-full text-green-600"><Check size={48} /></div>
+              : <div className="bg-orange-100 p-4 rounded-full text-orange-600"><AlertTriangle size={48} /></div>
+            }
+          </div>
+          <h2 className="text-3xl font-bold mb-4">{isSuccess ? "¡Proyecto Exitoso!" : "Proyecto Híbrido"}</h2>
+          <p className="text-stone-600 mb-6 leading-relaxed">
+            {isSuccess 
+              ? `Has construido un edificio ${mission.title} perfecto. Estructura estable y fiel al estilo.`
+              : "La estructura se mantiene, pero has mezclado elementos de diferentes épocas."}
+          </p>
+          <button onClick={() => window.location.reload()} className="px-6 py-3 bg-stone-800 text-white rounded-lg font-bold hover:bg-stone-900 flex items-center gap-2 mx-auto">
+            <RotateCcw size={18} /> Nuevo Proyecto
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-stone-50 font-sans flex flex-col">
+      <header className="px-6 py-4 bg-white border-b border-stone-200 flex justify-between items-center sticky top-0 z-10">
+        <div>
+          <h1 className="font-bold text-stone-800 flex items-center gap-2">
+            <Hammer className="text-stone-600" size={20} /> Taller de Arquitectura
+          </h1>
+          <p className="text-xs text-stone-500 uppercase tracking-widest">{mission.title}</p>
+        </div>
+        
+        <div className="flex gap-6">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className={stats.stability < 40 ? "text-red-500 animate-pulse" : "text-green-600"} size={20} />
+            <div>
+              <div className="text-xs font-bold text-stone-400 uppercase">Estabilidad</div>
+              <div className="font-mono font-bold text-stone-800">{stats.stability}%</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Sun className="text-amber-500" size={20} />
+            <div>
+              <div className="text-xs font-bold text-stone-400 uppercase">Luz</div>
+              <div className="font-mono font-bold text-stone-800">{stats.light}%</div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-6xl mx-auto w-full p-6 grid md:grid-cols-12 gap-8 items-start">
+        <div className="md:col-span-4 flex flex-col space-y-6">
+          <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-200">
+            <span className="text-blue-600 font-bold text-xs uppercase mb-2 block">Paso {step + 1} de 4</span>
+            <h2 className="text-xl font-bold text-stone-800 mb-4">{STEPS[step].question}</h2>
+            
+            <div className="space-y-3">
+              {STEPS[step].options.map(opt => {
+                const isSelected = draftBuild[currentKey] === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    onClick={() => handlePreview(currentKey, opt.id)}
+                    className={`w-full text-left p-4 rounded-xl border-2 transition-all flex justify-between items-center group
+                      ${isSelected ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-stone-200 bg-stone-50 hover:bg-white hover:border-blue-300'}
+                    `}
+                  >
+                    <div>
+                      <div className={`font-bold ${isSelected ? 'text-blue-900' : 'text-stone-700'}`}>{opt.label}</div>
+                      <div className="text-xs text-stone-500">{opt.desc}</div>
+                    </div>
+                    {isSelected && <Eye size={18} className="text-blue-500" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            {feedback && (
+              <div className="mb-4 p-3 bg-red-50 text-red-700 text-sm rounded border border-red-200 flex gap-2 animate-in fade-in">
+                <AlertTriangle size={18} className="shrink-0" />
+                {feedback}
+              </div>
+            )}
+            
+            <button 
+              onClick={confirmChoice}
+              disabled={!draftBuild[currentKey]}
+              className={`w-full py-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-md
+                ${!draftBuild[currentKey] 
+                  ? 'bg-stone-200 text-stone-400 cursor-not-allowed' 
+                  : 'bg-stone-900 text-white hover:bg-black hover:scale-[1.02]'}
+              `}
+            >
+              {draftBuild[currentKey] ? "Confirmar Decisión" : "Previsualizar primero"} 
+              {draftBuild[currentKey] ? <Check size={18} /> : <Lock size={16} />}
+            </button>
+          </div>
+        </div>
+
+        <div className="md:col-span-8 sticky top-24">
+          <NaveBuilder draft={draftBuild} confirmed={confirmedBuild} />
+          
+          <div className="mt-4 flex gap-4 text-xs text-stone-500 justify-center">
+             <div className="flex items-center gap-1"><div className="w-3 h-3 bg-[#78716c] rounded-full"></div> Piedra Sólida</div>
+             <div className="flex items-center gap-1"><div className="w-3 h-3 bg-[#60a5fa] rounded-full"></div> Vidrio/Luz</div>
+             <div className="flex items-center gap-1"><div className="w-3 h-3 bg-[#44403c] rounded-full"></div> Piedra (Nervios)</div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
